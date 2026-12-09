@@ -42,7 +42,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
             );
         }
         const [questionvector] = await generateEmbeddings([question]);
-        const relevantChunks = await findRelevantChunks(id, questionvector, 5);
+        const relevantChunks = await findRelevantChunks(id, questionvector, 12);
 
         const encoder = new TextEncoder();
         let clientDisconnected = false;
