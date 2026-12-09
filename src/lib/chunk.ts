@@ -1,7 +1,7 @@
 import { snapToSentenceBoundary } from "@/scripts/snapToBoundaries";
 
-const DEFAULT_CHUNK_SIZE = 4000;
-const DEFAULT_OVERLAP = 400;
+const DEFAULT_CHUNK_SIZE = 900;
+const DEFAULT_OVERLAP = 150;
 
 interface Chunk {
     content: string,
