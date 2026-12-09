@@ -8,7 +8,7 @@ import { BUCKET_NAME, r2Client } from "./r2";
 import { timeStage } from "./utils";
 
 const MAX_EXTRACTED_CHARS = 50_000;
-const MAX_CHUNKS_PER_DOCUMENT = 20;
+const MAX_CHUNKS_PER_DOCUMENT = 70;
 const FAILED_DOCUMENT_CLEANUP_DELAY_MS = 30_000;
 
 type UnembeddedChunk = {
