@@ -157,17 +157,7 @@ export async function runPipeline(documentId: string): Promise<void> {
             },
         });
     } catch (error) {
-        const message = getErrorMessage(error);
-
-        await prisma.document.update({
-            where: {
-                id: documentId,
-            },
-            data: {
-                extractedStatus: "FAILED",
-                extractionError: message,
-            },
-        });
+        console.error(`[pipeline] stage 1 failed for document ${documentId}:`, error);
         throw error;
     }
 
@@ -219,17 +209,7 @@ export async function runPipeline(documentId: string): Promise<void> {
             );
         }
     } catch (error) {
-        const message = getErrorMessage(error);
-
-        await prisma.document.update({
-            where: {
-                id: documentId,
-            },
-            data: {
-                extractedStatus: "FAILED",
-                extractionError: message,
-            },
-        });
+        console.error(`[pipeline] stage 2 failed for document ${documentId}:`, error);
         throw error;
     }
 
@@ -322,17 +302,6 @@ export async function runPipeline(documentId: string): Promise<void> {
 
         console.log(`[pipeline] document ${documentId} is ready for querying`);
     } catch (error) {
-        const message = getErrorMessage(error);
-
-        await prisma.document.update({
-            where: {
-                id: documentId,
-            },
-            data: {
-                embeddingStatus: "FAILED",
-                embeddingError: message,
-            },
-        });
         console.error(
             `[pipeline] embedding failed for document ${documentId}; ` +
             `keeping document, extracted text, chunks, and R2 file for a future retry.`,
