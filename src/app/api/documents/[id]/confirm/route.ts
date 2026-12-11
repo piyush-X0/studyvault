@@ -1,13 +1,11 @@
 import { auth } from "@/auth";
 import { getDocumentForUser } from "@/lib/getDocument";
-import { runPipeline } from "@/lib/pipeline";
+import { inngest } from "@/lib/inngest";
 import { prisma } from "@/lib/prisma";
 import { BUCKET_NAME, r2Client } from "@/lib/r2";
 import { HeadObjectCommand } from "@aws-sdk/client-s3";
 import { NextRequest, NextResponse } from "next/server";
-import { after } from "next/server";
 
-export const maxDuration = 60;
 export async function POST(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
 
     try {
@@ -26,36 +24,20 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
         if (documents.uploadedStatus == "UPLOADED") {
             return NextResponse.json({ status: "UPLOADED" });
         }
-
+        let head;
         try {
-            await r2Client.send(
-                new HeadObjectCommand({ Bucket: BUCKET_NAME, Key: documents.r2Key })
-            )
+            head = await r2Client.send(new HeadObjectCommand({ Bucket: BUCKET_NAME, Key: documents.r2Key }));
         }
-        catch {
-            await prisma.document.update({
-                where: { id }, data: { uploadedStatus: "FAILED" }
-            });
-            return NextResponse.json({ error: "file is not found in storage", status: "FAILED" }, { status: 422 });
+        catch (err) {
+            console.error("R2 head check failed : ", err);
+            return NextResponse.json({ error: "Could not verify the file. Try again." }, { status: 503 });
         }
-
-        await prisma.document.update({
-            where: { id },
-            data: { uploadedStatus: "UPLOADED" }
-        });
-
-        after(async () => {
-            try {
-                await runPipeline(id)
-            }
-            catch (error) {
-                console.error(`[pipeline] failed for document ${id}:`, error);
-            }
-        })
-
-        return NextResponse.json({
-            status: "UPLOADED", message: "Pipeline Started"
-        });
+        if ((head.ContentLength ?? 0) > 1024 * 1024) {
+            return NextResponse.json({ error: "File too large" }, { status: 413 });
+        }
+        await inngest.send({ id: `doc-uploaded-${id}`, name: "document/uploaded", data: { documentId: id } });
+        await prisma.document.update({ where: { id }, data: { uploadedStatus: "UPLOADED" } });
+        return NextResponse.json({ status: "UPLOADED" }, { status: 202 });
     }
     catch (er) {
         console.error("confirmation failed : ", er)
