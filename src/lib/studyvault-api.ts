@@ -1,3 +1,5 @@
+import { json } from "zod";
+
 export type DocStatus = "PENDING" | "EMBEDDED" | "FAILED" | string;
 
 export interface StudyDocument {
@@ -121,7 +123,12 @@ export async function uploadDocument(file: File): Promise<string> {
         throw new Error("File upload to storage failed")
     }
 
-    await fetch(`/api/documents/${documentId}/confirm`, { method: "POST" });
+    const confirmRes = await fetch(`/api/documents/${documentId}/confirm`, { method: "POST" });
+    if (!confirmRes.ok) {
+        const data = await confirmRes.json().catch(() => ({}));
+        throw new Error(
+            data?.error ?? `Upload confirmation failed (HTTP ${confirmRes.status})`);
+    }
     return documentId as string;
 }
 
