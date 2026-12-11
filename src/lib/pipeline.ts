@@ -1,15 +1,12 @@
-import { DeleteObjectCommand } from "@aws-sdk/client-s3";
 import { chunkText } from "./chunk";
 import { generateEmbeddings } from "./embedding";
 import { extractText } from "./extract";
 import { getFileBuffer } from "./getfilebuffer";
 import { prisma } from "./prisma";
-import { BUCKET_NAME, r2Client } from "./r2";
 import { timeStage } from "./utils";
 
 const MAX_EXTRACTED_CHARS = 50_000;
 const MAX_CHUNKS_PER_DOCUMENT = 70;
-const FAILED_DOCUMENT_CLEANUP_DELAY_MS = 30_000;
 
 type UnembeddedChunk = {
     id: string;
@@ -92,34 +89,6 @@ async function withPipelineRetry<T>(
     throw new Error("Pipeline retry loop ended unexpectedly.");
 }
 
-async function autoCleanup(
-    documentId: string,
-    r2Key: string,
-): Promise<void> {
-    setTimeout(async () => {
-        try {
-            await r2Client.send(
-                new DeleteObjectCommand({
-                    Bucket: BUCKET_NAME,
-                    Key: r2Key,
-                }),
-            );
-
-            await prisma.document.delete({
-                where: {
-                    id: documentId,
-                },
-            });
-
-            console.log(`[pipeline] auto-cleaned failed document ${documentId}`);
-        } catch (error) {
-            console.error(
-                `[pipeline] auto-cleanup failed for document ${documentId}:`,
-                error,
-            );
-        }
-    }, FAILED_DOCUMENT_CLEANUP_DELAY_MS);
-}
 
 export async function runPipeline(documentId: string): Promise<void> {
     const document = await prisma.document.findUnique({
@@ -199,7 +168,6 @@ export async function runPipeline(documentId: string): Promise<void> {
                 extractionError: message,
             },
         });
-        void autoCleanup(documentId, document.r2Key);
         throw error;
     }
 
@@ -262,7 +230,6 @@ export async function runPipeline(documentId: string): Promise<void> {
                 extractionError: message,
             },
         });
-        void autoCleanup(documentId, document.r2Key);
         throw error;
     }
 
