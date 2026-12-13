@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Header from "@/components/Header";
 import ProjectSidebar from "@/components/chat/ProjectSidebar";
-import ChatTranscript from "@/components/chat/ChatTranscript";
+import ChatTranscript, { type MessageItem } from "@/components/chat/ChatTranscript";
 import ChatComposer from "@/components/chat/ChatComposer";
 import {
     ALLOWED_MIME,
@@ -17,7 +17,7 @@ import {
     type ChatMessage,
     type StudyDocument,
     type UploadStage,
-    ChatApiError
+    ChatApiError,
 } from "@/lib/studyvault-api";
 
 export default function ClientChat() {
@@ -37,18 +37,52 @@ export default function ClientChat() {
     const [uploadedDocId, setUploadedDocId] = useState<string | null>(null);
     const [uploadError, setUploadError] = useState<string | null>(null);
     const [messagesLoading, setMessagesLoading] = useState(false);
+
     const pollingRef = useRef<number | null>(null);
     const pollingTimeoutRef = useRef<number | null>(null);
     const uploadCancelledRef = useRef(false);
-    const activeDocument = documents.find(
-        (document) => document.id === activeDocId,
+
+    const activeDocument = useMemo(
+        () => documents.find((document) => document.id === activeDocId),
+        [documents, activeDocId],
     );
-    const chatLimitReached = messages.filter((m) => m.role === "user").length >= 2;
+
+    const chatLimitReached = useMemo(
+        () => messages.filter((m) => m.role === "user").length >= 2,
+        [messages],
+    );
+
+    const transcriptMessages = useMemo<MessageItem[]>(
+        () =>
+            messages.map((message) => ({
+                id: message.id,
+                role: message.role,
+                fileName: message.fileName,
+                content: message.text,
+                isNotice: message.isNotice,
+                isError: message.isError,
+                createdAt: message.createdAt,
+            })),
+        [messages],
+    );
+
+    const stopPolling = useCallback(() => {
+        if (pollingRef.current !== null) {
+            window.clearTimeout(pollingRef.current);
+            pollingRef.current = null;
+        }
+
+        if (pollingTimeoutRef.current !== null) {
+            window.clearTimeout(pollingTimeoutRef.current);
+            pollingTimeoutRef.current = null;
+        }
+    }, []);
+
     const refreshDocuments = useCallback(async () => {
         try {
             const nextDocuments = await fetchDocuments();
             setDocuments(nextDocuments);
-        } catch (error) {
+        } catch {
         } finally {
             setDocumentsLoading(false);
         }
@@ -60,7 +94,7 @@ export default function ClientChat() {
         return () => {
             stopPolling();
         };
-    }, [refreshDocuments]);
+    }, [refreshDocuments, stopPolling]);
 
     function showUploadError(message: string) {
         setUploadError(message);
@@ -84,9 +118,7 @@ export default function ClientChat() {
                     return;
                 }
 
-                const document = nextDocuments.find(
-                    (item) => item.id === documentId,
-                );
+                const document = nextDocuments.find((item) => item.id === documentId);
 
                 if (!document) {
                     pollingRef.current = window.setTimeout(poll, 3000);
@@ -107,7 +139,7 @@ export default function ClientChat() {
                     try {
                         const previousMessages = await fetchMessages(documentId);
                         setMessages(previousMessages);
-                    } catch (error) {
+                    } catch {
                         setMessages([]);
                     } finally {
                         setMessagesLoading(false);
@@ -160,17 +192,6 @@ export default function ClientChat() {
         void poll();
     }
 
-    function stopPolling() {
-        if (pollingRef.current !== null) {
-            window.clearTimeout(pollingRef.current);
-            pollingRef.current = null;
-        }
-
-        if (pollingTimeoutRef.current !== null) {
-            window.clearTimeout(pollingTimeoutRef.current);
-            pollingTimeoutRef.current = null;
-        }
-    }
     const MAX_EXTRACTED_CHARS = 50_000;
     async function TooMuchPlainText(file: File) {
         const plainTextTypes = ["text/plain", "text/markdown"];
@@ -180,6 +201,7 @@ export default function ClientChat() {
         const text = await file.text();
         return text.length > MAX_EXTRACTED_CHARS;
     }
+
     async function handlePickFile(file: File) {
         uploadCancelledRef.current = false;
         setUploadError(null);
@@ -220,12 +242,8 @@ export default function ClientChat() {
                 try {
                     await deleteDocument(documentId);
                 } catch (error) {
-                    console.error(
-                        "Failed to delete cancelled upload:",
-                        error,
-                    );
+                    console.error("Failed to delete cancelled upload:", error);
                 }
-
                 return;
             }
             setUploadedDocId(documentId);
@@ -271,6 +289,7 @@ export default function ClientChat() {
             setMessagesLoading(false);
         }
     }
+
     async function handleDelete(documentId: string) {
         const deletedDocument = documents.find(
             (document) => document.id === documentId,
@@ -280,7 +299,6 @@ export default function ClientChat() {
             return;
         }
 
-        // Remove from UI immediately.
         setDocuments((currentDocuments) =>
             currentDocuments.filter((document) => document.id !== documentId),
         );
@@ -299,12 +317,10 @@ export default function ClientChat() {
         }
 
         try {
-            // Backend deletion continues without blocking the UI.
             await deleteDocument(documentId);
         } catch (error) {
             console.error("Failed to delete document:", error);
 
-            // Restore the item if backend deletion fails.
             setDocuments((currentDocuments) => {
                 const alreadyRestored = currentDocuments.some(
                     (document) => document.id === documentId,
@@ -351,6 +367,73 @@ export default function ClientChat() {
         setUploadStage("idle");
         setUploadError(null);
     }
+
+    async function runStreamedTurn({
+        documentId,
+        question,
+        assistantMessageId,
+        fileName,
+        persistUser,
+    }: {
+        documentId: string;
+        question: string;
+        assistantMessageId: string;
+        fileName?: string | null;
+        persistUser: boolean;
+    }) {
+        setAsking(true);
+
+        try {
+            const fullAnswer = await streamAnswer(documentId, question, (chunk) => {
+                setMessages((previous) =>
+                    previous.map((message) =>
+                        message.id === assistantMessageId
+                            ? { ...message, text: message.text + chunk }
+                            : message,
+                    ),
+                );
+            });
+
+            if (persistUser) {
+                await persistMessage(documentId, {
+                    role: "user",
+                    text: question,
+                    ...(fileName ? { fileName } : {}),
+                });
+            } else {
+                await persistMessage(documentId, { role: "user", text: question });
+            }
+
+            await persistMessage(documentId, {
+                role: "assistant",
+                text: fullAnswer,
+            });
+        } catch (error) {
+            console.error("Answer stream failed:", error);
+            const isLimitReached =
+                error instanceof ChatApiError && error.code === "CHAT_LIMIT_REACHED";
+            const errorMessage =
+                error instanceof Error
+                    ? error.message
+                    : "Unable to generate an answer right now.";
+
+            setMessages((previous) =>
+                previous.map((message) =>
+                    message.id === assistantMessageId
+                        ? {
+                            ...message,
+                            text: errorMessage,
+                            isNotice: isLimitReached,
+                            isError: !isLimitReached,
+                        }
+                        : message,
+                ),
+            );
+        } finally {
+            setAsking(false);
+        }
+    }
+
     async function handleSubmit() {
         const question = input.trim();
 
@@ -406,100 +489,50 @@ export default function ClientChat() {
         if (currentFileName) {
             setUploadedFileName(null);
         }
-        setAsking(true);
 
-        try {
-            const fullAnswer = await streamAnswer(documentId, question, (chunk) => {
-                setMessages((previous) =>
-                    previous.map((message) =>
-                        message.id === assistantMessageId
-                            ? { ...message, text: message.text + chunk }
-                            : message,
-                    ),
-                );
-            });
-            await persistMessage(documentId, {
-                role: "user",
-                text: question,
-                ...(currentFileName ? { fileName: currentFileName } : {}),
-            });
-            await persistMessage(documentId, {
-                role: "assistant",
-                text: fullAnswer,
-            });
-        } catch (error) {
-            console.error("Answer request failed:", error);
-            const isLimitReached = error instanceof ChatApiError && error.code === "CHAT_LIMIT_REACHED";
-            const errorMessage =
-                error instanceof Error ? error.message : "Unable to generate an answer right now.";
-
-            setMessages((previous) =>
-                previous.map((message) =>
-                    message.id === assistantMessageId
-                        ? { ...message, text: errorMessage, isNotice: isLimitReached, isError: !isLimitReached }
-                        : message,
-                ),
-            );
-        } finally {
-            setAsking(false);
-        }
-    }
-    async function handleRetry(messageId: string) {
-        if (asking || chatLimitReached || !activeDocId) {
-            return;
-        }
-
-        const target = messages.find((m) => m.id === messageId);
-        if (!target?.question) {
-            return;
-        }
-
-        const documentId = activeDocId;
-        const question = target.question;
-        const timestamp = Date.now();
-        const newAssistantId = `assistant-${timestamp}`;
-
-        setMessages((previous) => [
-            ...previous,
-            { id: `user-${timestamp}`, role: "user", text: question },
-            { id: newAssistantId, role: "assistant", text: "", question },
-        ]);
-        setAsking(true);
-
-        try {
-            const fullAnswer = await streamAnswer(documentId, question, (chunk) => {
-                setMessages((previous) =>
-                    previous.map((message) =>
-                        message.id === newAssistantId
-                            ? { ...message, text: message.text + chunk }
-                            : message,
-                    ),
-                );
-            });
-
-            await persistMessage(documentId, { role: "user", text: question });
-            await persistMessage(documentId, { role: "assistant", text: fullAnswer });
-        } catch (error) {
-            console.error("Retry failed:", error);
-
-            const isLimitReached = error instanceof ChatApiError && error.code === "CHAT_LIMIT_REACHED";
-            const errorMessage =
-                error instanceof Error ? error.message : "Unable to generate an answer right now.";
-
-            setMessages((previous) =>
-                previous.map((message) =>
-                    message.id === newAssistantId
-                        ? { ...message, text: errorMessage, isNotice: isLimitReached, isError: !isLimitReached }
-                        : message,
-                ),
-            );
-        } finally {
-            setAsking(false);
-        }
+        await runStreamedTurn({
+            documentId,
+            question,
+            assistantMessageId,
+            fileName: currentFileName,
+            persistUser: true,
+        });
     }
 
+    const handleRetry = useCallback(
+        async (messageId: string) => {
+            if (asking || chatLimitReached || !activeDocId) {
+                return;
+            }
+
+            const target = messages.find((m) => m.id === messageId);
+            if (!target?.question) {
+                return;
+            }
+
+            const documentId = activeDocId;
+            const question = target.question;
+            const timestamp = Date.now();
+            const newAssistantId = `assistant-${timestamp}`;
+
+            setMessages((previous) => [
+                ...previous,
+                { id: `user-${timestamp}`, role: "user", text: question },
+                { id: newAssistantId, role: "assistant", text: "", question },
+            ]);
+
+            await runStreamedTurn({
+                documentId,
+                question,
+                assistantMessageId: newAssistantId,
+                persistUser: false,
+            });
+        },
+        [asking, chatLimitReached, activeDocId, messages],
+    );
 
     const fileLimitReached = documents.length >= 5;
+
     return (
         <div className="fixed inset-0 flex flex-col overflow-hidden bg-[#0A0A0A] text-neutral-100">
             <Header
@@ -521,12 +554,7 @@ export default function ClientChat() {
 
                 <main className="flex min-w-0 flex-1 flex-col bg-[#0D0D0D]">
                     <ChatTranscript
-                        messages={messages.map((message) => {
-                            return {
-                                ...message,
-                                content: message.text,
-                            };
-                        })}
+                        messages={transcriptMessages}
                         isLoading={asking}
                         onRetry={handleRetry}
                         chatLimitReached={chatLimitReached}
@@ -542,16 +570,13 @@ export default function ClientChat() {
                         onPickFile={handlePickFile}
                         fileLimitReached={fileLimitReached}
                         onClearAttachment={handleClearAttachment}
-                        attachmentName={uploadedFileName ??
-                            pendingFile?.name ??
-                            null}
+                        attachmentName={
+                            uploadedFileName ?? pendingFile?.name ?? null
+                        }
                         selectedDocName={activeDocument?.fileName}
                         uploadStage={uploadStage}
                         uploadError={uploadError}
-                        disabled={
-                            asking ||
-                            documentsLoading
-                        }
+                        disabled={asking || documentsLoading}
                     />
                 </main>
             </div>

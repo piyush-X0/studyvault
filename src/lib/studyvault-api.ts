@@ -23,6 +23,7 @@ export interface ChatMessage {
     isNotice?: boolean;
     isError?: boolean;
     question?: string;
+    createdAt?: string;
 }
 
 export type UploadStage = "idle" | "uploading" | "processing" | "ready" | "failed";
