@@ -1,9 +1,17 @@
 "use client";
 
-import { useRef, useEffect, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import {
-    FileQuestion, Zap, Sparkles, Database, Lock, CheckCircle2, Copy, Check,
-    FileText, RotateCcw
+    FileQuestion,
+    Zap,
+    Sparkles,
+    Database,
+    Lock,
+    CheckCircle2,
+    Copy,
+    Check,
+    FileText,
+    RotateCcw,
 } from "lucide-react";
 
 import { motion, AnimatePresence } from "framer-motion";
@@ -32,6 +40,113 @@ interface ChatTranscriptProps {
     chatLimitReached?: boolean;
 }
 
+const LOADING_MESSAGES = [
+    { after: 0, text: "Searching relevant context..." },
+    { after: 3000, text: "Preparing your answer..." },
+    { after: 6000, text: "Synthesizing a response..." },
+    { after: 9000, text: "Almost there, polishing the answer..." },
+    { after: 12000, text: "Taking a bit longer than usual — still working on it..." },
+];
+
+interface MessageRowProps {
+    msg: MessageItem;
+    isLoading: boolean;
+    chatLimitReached?: boolean;
+    isCopied: boolean;
+    onCopy: (id: string, content: string) => void;
+    onRetry?: (id: string) => void;
+}
+
+const MessageRow = memo(function MessageRow({
+    msg,
+    isLoading,
+    chatLimitReached,
+    isCopied,
+    onCopy,
+    onRetry,
+}: MessageRowProps) {
+    const isUser = msg.role === "user";
+
+    return (
+        <motion.div
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.2 }}
+            className={`flex flex-col gap-1 ${isUser ? "items-end" : "items-start"}`}
+        >
+            {isUser && msg.fileName && (
+                <span className="flex items-center gap-1 px-1 text-[11px] text-neutral-500">
+                    <FileText className="h-3 w-3" />
+                    {msg.fileName}
+                </span>
+            )}
+
+            {isUser ? (
+                <div className="max-w-[85%] rounded-2xl bg-[#171717] px-4 py-3 text-sm leading-relaxed text-zinc-200 shadow-sm sm:max-w-[80%]">
+                    <div className="whitespace-pre-wrap">
+                        <ReactMarkdown
+                            remarkPlugins={[remarkGfm]}
+                            components={markdownComponents}
+                        >
+                            {msg.content}
+                        </ReactMarkdown>
+                    </div>
+                </div>
+            ) : msg.isNotice ? (
+                <p className="px-2 text-center text-xs text-neutral-500 italic">
+                    {msg.content}
+                </p>
+            ) : (
+                <div className="max-w-[95%] rounded-2xl px-4 py-3 text-sm leading-relaxed text-neutral-200 sm:max-w-full">
+                    <div className="whitespace-pre-wrap">
+                        <ReactMarkdown
+                            remarkPlugins={[remarkGfm]}
+                            components={markdownComponents}
+                        >
+                            {msg.content}
+                        </ReactMarkdown>
+                    </div>
+                </div>
+            )}
+
+            {!isUser && !msg.isNotice && onRetry && !isLoading && (
+                <button
+                    type="button"
+                    onClick={() => !chatLimitReached && onRetry(msg.id)}
+                    disabled={isLoading || chatLimitReached}
+                    className="flex items-center gap-1 px-1 text-[11px] text-neutral-500 transition-colors hover:text-neutral-300 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:text-neutral-500"
+                    title={
+                        chatLimitReached
+                            ? "You've exhausted your chat limit for this file"
+                            : "Retry"
+                    }
+                >
+                    <RotateCcw className="h-3 w-3" />
+                    Retry
+                </button>
+            )}
+
+            {isUser && (
+                <button
+                    type="button"
+                    onClick={() => onCopy(msg.id, msg.content)}
+                    className="flex items-center gap-1 px-1 text-[11px] text-neutral-500 transition-colors hover:text-neutral-300"
+                    title="Copy question"
+                >
+                    {isCopied ? (
+                        <>
+                            <Check className="h-3 w-3" />
+                            Copied
+                        </>
+                    ) : (
+                        <Copy className="h-3 w-3" />
+                    )}
+                </button>
+            )}
+        </motion.div>
+    );
+});
+
 export default function ChatTranscript({
     messages,
     isLoading = false,
@@ -42,14 +157,6 @@ export default function ChatTranscript({
 }: ChatTranscriptProps) {
     const containerRef = useRef<HTMLDivElement>(null);
     const [copiedId, setCopiedId] = useState<string | null>(null);
-    const LOADING_MESSAGES = [
-        { after: 0, text: "Searching relevant context..." },
-        { after: 3000, text: "Preparing your answer..." },
-        { after: 6000, text: "Synthesizing a response..." },
-        { after: 9000, text: "Almost there, polishing the answer..." },
-        { after: 12000, text: "Taking a bit longer than usual — still working on it..." },
-    ];
-
     const [loadingText, setLoadingText] = useState(LOADING_MESSAGES[0].text);
 
     useEffect(() => {
@@ -61,28 +168,35 @@ export default function ChatTranscript({
         const startedAt = Date.now();
         const interval = window.setInterval(() => {
             const elapsed = Date.now() - startedAt;
-            const current = [...LOADING_MESSAGES].reverse().find((m) => elapsed >= m.after);
+            const current = [...LOADING_MESSAGES]
+                .reverse()
+                .find((m) => elapsed >= m.after);
             setLoadingText(current?.text ?? LOADING_MESSAGES[0].text);
         }, 500);
 
         return () => window.clearInterval(interval);
     }, [isLoading]);
-    async function handleCopy(id: string, content: string) {
+
+    const handleCopy = useCallback(async (id: string, content: string) => {
         try {
             await navigator.clipboard.writeText(content);
             setCopiedId(id);
-            window.setTimeout(() => setCopiedId((current) => (current === id ? null : current)), 1500);
+            window.setTimeout(
+                () => setCopiedId((current) => (current === id ? null : current)),
+                1500
+            );
         } catch (error) {
             console.error("Copy failed:", error);
         }
-    }
+    }, []);
+
     useEffect(() => {
-        if (containerRef.current) {
-            containerRef.current.scrollTo({
-                top: containerRef.current.scrollHeight,
-                behavior: "smooth",
-            });
-        }
+        const el = containerRef.current;
+        if (!el) return;
+        el.scrollTo({
+            top: el.scrollHeight,
+            behavior: "auto",
+        });
     }, [messages, isLoading]);
 
     return (
@@ -190,7 +304,7 @@ export default function ChatTranscript({
                                         Overlap Buffer
                                     </p>
                                     <p className="font-mono font-medium text-white">
-                                        10% Windows
+                                        16% Windows
                                     </p>
                                 </div>
 
@@ -224,79 +338,18 @@ export default function ChatTranscript({
                 </div>
             ) : (
                 <div className="mx-auto max-w-180 space-y-6">
-                    {messages.map((msg) => {
-                        const isUser = msg.role === "user";
+                    {messages.map((msg) => (
+                        <MessageRow
+                            key={msg.id}
+                            msg={msg}
+                            isLoading={isLoading}
+                            chatLimitReached={chatLimitReached}
+                            isCopied={copiedId === msg.id}
+                            onCopy={handleCopy}
+                            onRetry={onRetry}
+                        />
+                    ))}
 
-                        return (
-                            <motion.div
-                                key={msg.id}
-                                initial={{ opacity: 0, y: 8 }}
-                                animate={{ opacity: 1, y: 0 }}
-                                transition={{ duration: 0.2 }}
-                                className={`flex flex-col gap-1 ${isUser ? "items-end" : "items-start"}`}
-                            >
-                                {isUser && msg.fileName && (
-                                    <span className="flex items-center gap-1 px-1 text-[11px] text-neutral-500">
-                                        <FileText className="h-3 w-3" />
-                                        {msg.fileName}
-                                    </span>
-                                )}
-
-                                {isUser ? (
-                                    <div className="max-w-[85%] rounded-2xl bg-[#171717] px-4 py-3 text-sm leading-relaxed text-zinc-200 shadow-sm sm:max-w-[80%]">
-                                        <div className="whitespace-pre-wrap">
-                                            <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
-                                                {msg.content}
-                                            </ReactMarkdown>
-                                        </div>
-                                    </div>
-                                ) : msg.isNotice ? (
-                                    <p className="px-2 text-center text-xs text-neutral-500 italic">
-                                        {msg.content}
-                                    </p>
-                                ) : (
-                                    <div className="max-w-[95%] rounded-2xl px-4 py-3 text-sm leading-relaxed text-neutral-200 sm:max-w-full">
-                                        <div className="whitespace-pre-wrap">
-                                            <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
-                                                {msg.content}
-                                            </ReactMarkdown>
-                                        </div>
-                                    </div>
-                                )}
-
-                                {!isUser && !msg.isNotice && onRetry && !isLoading && (
-                                    <button
-                                        type="button"
-                                        onClick={() => !chatLimitReached && onRetry(msg.id)}
-                                        disabled={isLoading || chatLimitReached}
-                                        className="flex items-center gap-1 px-1 text-[11px] text-neutral-500 transition-colors hover:text-neutral-300 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:text-neutral-500"
-                                        title={chatLimitReached ? "You've exhausted your chat limit for this file" : "Retry"}
-                                    >
-                                        <RotateCcw className="h-3 w-3" />
-                                        Retry
-                                    </button>
-                                )}
-
-                                {isUser && (
-                                    <button
-                                        type="button"
-                                        onClick={() => handleCopy(msg.id, msg.content)}
-                                        className="flex items-center gap-1 px-1 text-[11px] text-neutral-500 transition-colors hover:text-neutral-300"
-                                        title="Copy question"
-                                    >
-                                        {copiedId === msg.id ? (
-                                            <>
-                                                <Check className="h-3 w-3" />
-                                                Copied
-                                            </>
-                                        ) : (
-                                            <Copy className="h-3 w-3" />
-                                        )}
-                                    </button>
-                                )}
-                            </motion.div>
-                        );
-                    })}
                     {isLoading && (
                         <motion.div
                             initial={{ opacity: 0 }}

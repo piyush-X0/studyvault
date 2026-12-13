@@ -9,7 +9,7 @@ function getEmbedder() {
     if (!embedderPromise) {
         embedderPromise = pipeline("feature-extraction", EMBEDDING_MODEL).catch((error) => {
             embedderPromise = null;
-            throw Error;
+            throw error;
         });
     }
     return embedderPromise;
