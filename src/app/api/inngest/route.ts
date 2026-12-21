@@ -11,13 +11,15 @@ const processDocument = inngest.createFunction({
     retries: 3,
     concurrency: { limit: 2 },
     onFailure: async ({ event, error }) => {
+        const payload = event.data as { documentId?: string };
+        if (!payload?.documentId) return;
         await prisma.document.updateMany({
-            where: { id: event.data.event.data.documentId },
+            where: { id: payload.documentId },
             data: {
                 embeddingStatus: "FAILED",
-                embeddingError: error.message
+                embeddingError: error?.message ?? "Unknown pipeline error"
             }
-        })
+        });
     },
 },
     async ({ event, step }) => {
