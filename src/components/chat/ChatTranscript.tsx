@@ -11,7 +11,6 @@ import {
     Copy,
     Check,
     FileText,
-    RotateCcw,
 } from "lucide-react";
 
 import { motion, AnimatePresence } from "framer-motion";
@@ -36,7 +35,6 @@ interface ChatTranscriptProps {
     isMessagesLoading?: boolean;
     onScrollStateChange?: (isScrolled: boolean) => void;
     onSampleClick?: (prompt: string) => void;
-    onRetry?: (id: string) => void;
     chatLimitReached?: boolean;
 }
 
@@ -54,7 +52,6 @@ interface MessageRowProps {
     chatLimitReached?: boolean;
     isCopied: boolean;
     onCopy: (id: string, content: string) => void;
-    onRetry?: (id: string) => void;
 }
 
 const MessageRow = memo(function MessageRow({
@@ -63,7 +60,6 @@ const MessageRow = memo(function MessageRow({
     chatLimitReached,
     isCopied,
     onCopy,
-    onRetry,
 }: MessageRowProps) {
     const isUser = msg.role === "user";
 
@@ -109,10 +105,10 @@ const MessageRow = memo(function MessageRow({
                 </div>
             )}
 
-            {!isUser && !msg.isNotice && onRetry && !isLoading && (
+            {!isUser && !msg.isNotice && !isLoading && (
                 <button
                     type="button"
-                    onClick={() => !chatLimitReached && onRetry(msg.id)}
+                    onClick={() => !chatLimitReached}
                     disabled={isLoading || chatLimitReached}
                     className="flex items-center gap-1 px-1 text-[11px] text-neutral-500 transition-colors hover:text-neutral-300 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:text-neutral-500"
                     title={
@@ -121,8 +117,6 @@ const MessageRow = memo(function MessageRow({
                             : "Retry"
                     }
                 >
-                    <RotateCcw className="h-3 w-3" />
-                    Retry
                 </button>
             )}
 
@@ -152,7 +146,6 @@ export default function ChatTranscript({
     isLoading = false,
     isMessagesLoading = false,
     hasDocument = false,
-    onRetry,
     chatLimitReached,
 }: ChatTranscriptProps) {
     const containerRef = useRef<HTMLDivElement>(null);
@@ -346,7 +339,6 @@ export default function ChatTranscript({
                             chatLimitReached={chatLimitReached}
                             isCopied={copiedId === msg.id}
                             onCopy={handleCopy}
-                            onRetry={onRetry}
                         />
                     ))}
 

@@ -499,38 +499,6 @@ export default function ClientChat() {
         });
     }
 
-    const handleRetry = useCallback(
-        async (messageId: string) => {
-            if (asking || chatLimitReached || !activeDocId) {
-                return;
-            }
-
-            const target = messages.find((m) => m.id === messageId);
-            if (!target?.question) {
-                return;
-            }
-
-            const documentId = activeDocId;
-            const question = target.question;
-            const timestamp = Date.now();
-            const newAssistantId = `assistant-${timestamp}`;
-
-            setMessages((previous) => [
-                ...previous,
-                { id: `user-${timestamp}`, role: "user", text: question },
-                { id: newAssistantId, role: "assistant", text: "", question },
-            ]);
-
-            await runStreamedTurn({
-                documentId,
-                question,
-                assistantMessageId: newAssistantId,
-                persistUser: false,
-            });
-        },
-        [asking, chatLimitReached, activeDocId, messages],
-    );
-
     const fileLimitReached = documents.length >= 5;
 
     return (
@@ -556,7 +524,6 @@ export default function ClientChat() {
                     <ChatTranscript
                         messages={transcriptMessages}
                         isLoading={asking}
-                        onRetry={handleRetry}
                         chatLimitReached={chatLimitReached}
                         isMessagesLoading={messagesLoading}
                         hasDocument={Boolean(activeDocId)}
