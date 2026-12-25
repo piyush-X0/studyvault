@@ -43,6 +43,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         }
         const [questionvector] = await generateEmbeddings([question]);
         const relevantChunks = await findRelevantChunks(id, questionvector, 12);
+        const citations = relevantChunks.map(c => ({
+            chunkId: c.id,
+            chunkIndex: c.chunkIndex,
+            snippet: c.content.slice(0, 120) + "..."
+        }));
 
         const encoder = new TextEncoder();
         let clientDisconnected = false;
@@ -89,6 +94,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
             headers: {
                 "Content-Type": "text/plain; charset=utf-8",
                 "Transfer-Encoding": "chunked",
+                "X-Rag-Citations": encodeURIComponent(JSON.stringify(citations))
             }
         });
 

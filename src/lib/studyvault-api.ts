@@ -145,6 +145,7 @@ export async function streamAnswer(
     docId: string,
     question: string,
     onChunk: (chunk: string) => void,
+    onCitations?: (citations: Array<{ chunkId: string, chunkIndex: number, snippet: string }>) => void
 ): Promise<string> {
     const controller = new AbortController();
     let timeoutId = setTimeout(() => controller.abort(), 25_000);
@@ -165,6 +166,15 @@ export async function streamAnswer(
                 data?.error ?? `Unable to generate an answer (HTTP ${res.status}).`,
                 data?.code,
             );
+        }
+        const rawCitations = res.headers.get("X-Rag-Citations");
+        if (rawCitations && onCitations) {
+            try {
+                const parsed = JSON.parse(decodeURIComponent(rawCitations));
+                onCitations(parsed);
+            } catch (e) {
+                console.log("failed to parse citations header :", e);
+            }
         }
 
         if (!res.body) {
