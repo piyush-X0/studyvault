@@ -14,7 +14,8 @@ export async function GET() {
             { status: 401 },
         );
     }
-
+    const userId = session.user.id;
+    await prisma.$executeRaw`SELECT set_config('app.current_user_id', ${userId}, true)`;
     const documents = await prisma.document.findMany({
         where: {
             userId: session.user.id,
