@@ -5,16 +5,14 @@ export async function extractText(buffer: Buffer, mimetype: string): Promise<str
     switch (mimetype) {
         case "application/pdf": {
             const pdfParseModule = await import("pdf-parse")
-            const parsePdf = (pdfParseModule as any).default ?? pdfParseModule.PDFParse ?? pdfParseModule;
+            const parsePdf = (pdfParseModule as any).default ?? pdfParseModule;
 
-            if (typeof parsePdf !== "function" && typeof parsePdf.PDFParse !== "function") {
+            if (typeof parsePdf !== "function") {
                 throw new Error("failed to load pdf parser module correctly .");
             }
             try {
-                const parser = typeof parsePdf == "function"
-                    ? await parsePdf(buffer)
-                    : new parsePdf.PDFParse({ data: buffer });
-                rawText = parser.text ?? (typeof parser.getText == "function" ? await parser.getText() : "");
+                const data = await parsePdf(buffer);
+                rawText = data.text;
             } catch (error) {
                 throw new Error(`Pdf parsing failed : ${error instanceof Error ? error.message : "Unknown Error"}`);
             }
