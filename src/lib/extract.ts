@@ -11,7 +11,7 @@ export async function extractText(buffer: Buffer, mimetype: string): Promise<str
                 throw new Error("failed to load pdf parser module correctly .");
             }
             try {
-                const data = await parsePdf(buffer);
+                const data = await parsePdf(buffer, { version: 'default' });
                 rawText = data.text;
             } catch (error) {
                 throw new Error(`Pdf parsing failed : ${error instanceof Error ? error.message : "Unknown Error"}`);

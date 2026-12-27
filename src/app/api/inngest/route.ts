@@ -23,7 +23,7 @@ const processDocument = inngest.createFunction({
     },
 },
     async ({ event, step }) => {
-        await step.run("run-pipeline", () => runPipeline(event.data.documentId));
+        await step.run("run-pipeline", () => runPipeline(event.data.documentId, event.data.userId));
     });
 export const { GET, POST, PUT } = serve({
     client: inngest,

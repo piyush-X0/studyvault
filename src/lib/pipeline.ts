@@ -90,13 +90,14 @@ async function withPipelineRetry<T>(
 }
 
 
-export async function runPipeline(documentId: string): Promise<void> {
+export async function runPipeline(documentId: string, userId: string): Promise<void> {
+    await prisma.$executeRaw`SELECT set_config('app.current_user_id', ${userId}, true)`;
+
     const document = await prisma.document.findUnique({
         where: {
             id: documentId,
         },
         select: {
-            userId: true,
             r2Key: true,
             mimetype: true,
         },
@@ -105,7 +106,6 @@ export async function runPipeline(documentId: string): Promise<void> {
     if (!document) {
         throw new Error("Document not found.");
     }
-    await prisma.$executeRaw`SELECT set_config('app.current_user_id', ${document.userId}, true)`;
 
 
     // ── Stage 1: Fetch and extract ───────────────────────────────

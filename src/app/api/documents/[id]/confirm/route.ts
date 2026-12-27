@@ -34,7 +34,7 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
         if ((head.ContentLength ?? 0) > 1024 * 1024) {
             return NextResponse.json({ error: "File too large" }, { status: 413 });
         }
-        await inngest.send({ id: `doc-uploaded-${id}`, name: "document/uploaded", data: { documentId: id } });
+        await inngest.send({ id: `doc-uploaded-${id}`, name: "document/uploaded", data: { documentId: id, userId: userId } });
         await prisma.document.update({ where: { id }, data: { uploadedStatus: "UPLOADED" } });
         return NextResponse.json({ status: "UPLOADED" }, { status: 202 });
     }
