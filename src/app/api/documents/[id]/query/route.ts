@@ -9,8 +9,19 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAuthSession } from "@/lib/auth-db";
 
+export const maxDuration = 60;
+const MAX_CHATS_PER_DOCUMENT = 2;
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+
+    let reservedId: string | undefined;
+
+    const refund = async () => {
+        if (!reservedId) return;
+        await prisma.messages.deleteMany({ where: { id: reservedId } })
+            .catch((error) => { console.error("Refund failed :", error) });
+    }
+
     try {
         const { id } = await params;
 
@@ -29,16 +40,32 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         if (document.embeddingStatus !== "EMBEDDED") {
             return NextResponse.json({ error: "Document is not ready for query yet" }, { status: 409 });
         }
-        const MAX_CHATS_PER_DOCUMENT = 2;
-        const chatCount = await prisma.messages.count({
-            where: { documentId: id, role: "user" },
+
+
+        const reserved = await prisma.$transaction(async (tx) => {
+            await tx.$queryRaw`SELECT id FROM "Document" WHERE id = ${id} FOR UPDATE`;
+
+            const chatCount = await tx.messages.count({
+                where: { documentId: id, role: "user" },
+            });
+            if (chatCount >= MAX_CHATS_PER_DOCUMENT) return null;
+            return tx.messages.create({
+                data: {
+                    documentId: id,
+                    role: "user",
+                    text: question,
+                    fileName: chatCount === 0 ? document.fileName : null,
+                },
+            });
         });
-        if (chatCount >= MAX_CHATS_PER_DOCUMENT) {
+        if (!reserved) {
             return NextResponse.json(
                 { error: "You've reached the chat limit for this file (max 2 questions).", code: "CHAT_LIMIT_REACHED" },
                 { status: 403 },
             );
         }
+        reservedId = reserved.id;
+
         const [questionvector] = await generateEmbeddings([question]);
         const relevantChunks = await findRelevantChunks(id, questionvector, 12);
         const citations = relevantChunks.map(c => ({
@@ -62,19 +89,24 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
                         clientDisconnected = true;
                     }
                 };
-
+                let answer = "";
                 try {
                     await streamAnswer(
                         question,
                         relevantChunks.map((chunk) => chunk.content),
-                        safeEnqueue,
+                        (text) => {
+                            answer += text;
+                            safeEnqueue(text);
+                        }
                     );
+                    await prisma.messages.create({
+                        data: { documentId: id, role: "assistant", text: answer },
+                    });
+
                 } catch (error) {
-                    if (!clientDisconnected) {
-                        console.error("AI answer generation failed:", error);
-                        const safeMessage = getAiErrorMessage(error);
-                        safeEnqueue(safeMessage);
-                    }
+                    console.error("AI answer generation failed:", error);
+                    await refund();
+                    safeEnqueue(getAiErrorMessage(error));
                 } finally {
                     if (!clientDisconnected) {
                         try {
