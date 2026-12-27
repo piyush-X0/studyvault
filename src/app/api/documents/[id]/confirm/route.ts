@@ -1,4 +1,4 @@
-import { auth } from "@/auth";
+import { requireAuthSession } from "@/lib/auth-db";
 import { getDocumentForUser } from "@/lib/getDocument";
 import { inngest } from "@/lib/inngest";
 import { prisma } from "@/lib/prisma";
@@ -11,11 +11,10 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
     try {
         const { id } = await params;
 
-        const session = await auth();
-        if (!session?.user?.id) {
-            return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-        }
-        const documents = await getDocumentForUser(id, session.user.id, {
+        const { userId, errorResponse } = await requireAuthSession();
+        if (errorResponse) return errorResponse;
+
+        const documents = await getDocumentForUser(id, userId, {
             id: true, uploadedStatus: true, r2Key: true
         });
         if (!documents) {

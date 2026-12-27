@@ -3,7 +3,7 @@ import { r2Client, BUCKET_NAME } from "@/lib/r2";
 import { DeleteObjectCommand } from "@aws-sdk/client-s3";
 import { NextRequest, NextResponse } from "next/server";
 import { getDocumentForUser } from "@/lib/getDocument";
-import { auth } from "@/auth";
+import { requireAuthSession } from "@/lib/auth-db";
 
 export async function DELETE(
     req: NextRequest,
@@ -12,11 +12,10 @@ export async function DELETE(
     try {
         const { id } = await params
 
-        const session = await auth();
-        if (!session?.user?.id) {
-            return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-        }
-        const document = await getDocumentForUser(id, session.user.id, {
+        const { userId, errorResponse } = await requireAuthSession();
+        if (errorResponse) return errorResponse;
+
+        const document = await getDocumentForUser(id, userId, {
             id: true, r2Key: true
         })
 

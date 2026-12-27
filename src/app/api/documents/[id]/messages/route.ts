@@ -3,16 +3,15 @@ import { prisma } from "@/lib/prisma";
 import { messageBodyScehma } from "@/lib/schemas/messages";
 import { parseJsonBody } from "@/lib/validation";
 import { NextRequest, NextResponse } from "next/server";
-import { auth } from "@/auth";
+import { requireAuthSession } from "@/lib/auth-db";
+
 
 
 //preserve current messages
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
 
-    const session = await auth();
-    if (!session?.user?.id) {
-        return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+    const { userId, errorResponse } = await requireAuthSession();
+    if (errorResponse) return errorResponse;
     try {
         const { id } = await params;
 
@@ -22,7 +21,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         if (!role || !text) {
             return NextResponse.json({ error: "Missing fields" }, { status: 400 });
         }
-        const document = await getDocumentForUser(id, session.user.id, { id: true });
+        const document = await getDocumentForUser(id, userId, { id: true });
         if (!document) {
             return NextResponse.json({ error: "Not found" }, { status: 404 });
         }
@@ -46,18 +45,16 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
 
         const { id } = await params;
 
-        const session = await auth();
-        if (!session?.user?.id) {
-            return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-        }
+        const { userId, errorResponse } = await requireAuthSession();
+        if (errorResponse) return errorResponse;
 
         const messages = await prisma.messages.findMany({
-            where: { documentId: id, document: { userId: session.user.id } },
+            where: { documentId: id },
             orderBy: { createdAt: "asc" },
             select: { id: true, role: true, text: true, fileName: true, createdAt: true }
         });
         if (messages.length === 0) {
-            const document = await getDocumentForUser(id, session.user.id, { id: true });
+            const document = await getDocumentForUser(id, userId, { id: true });
             if (!document) {
                 return NextResponse.json({ error: "Not Found" }, { status: 404 });
             }

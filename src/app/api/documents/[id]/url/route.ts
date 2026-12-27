@@ -3,23 +3,22 @@ import { BUCKET_NAME, r2Client } from "@/lib/r2";
 import { GetObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { NextRequest, NextResponse } from "next/server";
-import { auth } from "@/auth";
+import { requireAuthSession } from "@/lib/auth-db";
 
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
     try {
         const { id } = await params;
 
-        const session = await auth();
-        if (!session?.user?.id) {
-            return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-        }
+        const { userId, errorResponse } = await requireAuthSession();
+        if (errorResponse) return errorResponse;
+
         const mode = req.nextUrl.searchParams.get("mode");
 
         if (!id) {
             return NextResponse.json({ error: "Document Id is required" }, { status: 400 });
         }
-        const documents = await getDocumentForUser(id, session.user.id, {
+        const documents = await getDocumentForUser(id, userId, {
             id: true, r2Key: true, fileName: true, mimetype: true
         });
 
