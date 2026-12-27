@@ -48,17 +48,15 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
         const { userId, errorResponse } = await requireAuthSession();
         if (errorResponse) return errorResponse;
 
+        const document = await getDocumentForUser(id, userId, { id: true });
+        if (!document) {
+            return NextResponse.json({ error: "Not Found" }, { status: 404 });
+        }
         const messages = await prisma.messages.findMany({
             where: { documentId: id },
             orderBy: { createdAt: "asc" },
             select: { id: true, role: true, text: true, fileName: true, createdAt: true }
         });
-        if (messages.length === 0) {
-            const document = await getDocumentForUser(id, userId, { id: true });
-            if (!document) {
-                return NextResponse.json({ error: "Not Found" }, { status: 404 });
-            }
-        }
         return NextResponse.json({ messages });
     } catch (error) {
         console.error("message fetch failed : ", error)

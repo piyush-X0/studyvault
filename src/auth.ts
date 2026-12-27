@@ -60,5 +60,10 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 
             return session;
         },
+    }, logger: {
+        error(error) {
+            console.error("[auth]", error.name);
+            console.dir(error.cause, { depth: 5 });
+        },
     },
 });

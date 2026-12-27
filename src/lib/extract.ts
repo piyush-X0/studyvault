@@ -1,20 +1,18 @@
 import mammoth from "mammoth";
+import { PDFParse } from "pdf-parse";
 
 export async function extractText(buffer: Buffer, mimetype: string): Promise<string> {
     let rawText: string;
     switch (mimetype) {
         case "application/pdf": {
-            const pdfParseModule = await import("pdf-parse")
-            const parsePdf = (pdfParseModule as any).default ?? pdfParseModule;
-
-            if (typeof parsePdf !== "function") {
-                throw new Error("failed to load pdf parser module correctly .");
-            }
+            const parser = new PDFParse({ data: buffer });
             try {
-                const data = await parsePdf(buffer, { version: 'default' });
-                rawText = data.text;
+                const data = await parser.getText();
+                rawText = data.pages.map((page) => page.text).join("\n\n");
             } catch (error) {
                 throw new Error(`Pdf parsing failed : ${error instanceof Error ? error.message : "Unknown Error"}`);
+            } finally {
+                await parser.destroy();
             }
             break;
         }
