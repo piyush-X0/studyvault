@@ -1,24 +1,14 @@
-// src/app/api/documents/route.ts
-export const runtime = "nodejs";
-
-import { auth } from "@/auth";
+import { requireAuthSession } from "@/lib/auth-db";
 import { prisma } from "@/lib/prisma";
 import { NextResponse } from "next/server";
 
 export async function GET() {
-    const session = await auth();
+    const { userId, errorResponse } = await requireAuthSession();
+    if (errorResponse) return errorResponse;
 
-    if (!session?.user?.id) {
-        return NextResponse.json(
-            { error: "Unauthorized" },
-            { status: 401 },
-        );
-    }
-    const userId = session.user.id;
-    await prisma.$executeRaw`SELECT set_config('app.current_user_id', ${userId}, true)`;
     const documents = await prisma.document.findMany({
         where: {
-            userId: session.user.id,
+            userId,
         },
         orderBy: {
             createdAt: "desc",
